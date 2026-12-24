@@ -1,0 +1,221 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>База отеля · Руководство Динара</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f6f6f0;color:#173240;font:17px/1.55 'Segoe UI',sans-serif}main,header>div{max-width:1060px;margin:auto;padding:32px 5%}header{background:#103746;color:white}header p{color:#b6e7d8}h1{font-size:clamp(30px,5vw,50px);line-height:1.14;letter-spacing:-1px;margin:15px 0}h2{border-top:3px solid #168174;padding-top:16px;margin-top:50px;line-height:1.25}h3{margin:30px 0 8px}nav{display:flex;gap:9px 20px;flex-wrap:wrap}a{color:#086a68;text-underline-offset:3px;overflow-wrap:anywhere}nav a{color:#fff}table{border-collapse:collapse;width:100%;background:white;margin:14px 0 22px;font-size:15px}th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid #cedcd9;overflow-wrap:anywhere}th{background:#d8ebe5}code,pre{font: .91em/1.5 Consolas,monospace;overflow-wrap:anywhere}code{color:#085562}pre{padding:16px;background:#112f3a;color:#eafff6;white-space:pre-wrap;border-radius:6px}aside{background:#fff0d9;border-left:4px solid #bd641d;padding:14px 18px;margin:16px 0}summary{cursor:pointer;color:#086a68;font-weight:600}li{margin:6px 0}section{scroll-margin:16px}small{color:#557} @media(max-width:650px){table{display:block;overflow:auto}td,th{min-width:95px;padding:7px}body{font-size:16px}}@media print{body,table{font-size:10pt;background:white}main,header>div{padding:0}header,header p,nav a,pre{background:white;color:#172f37}nav,details{display:none}tr,aside,pre{break-inside:avoid}h2,h3{break-after:avoid}pre{border:1px solid #888}}</style>
+<header id="top"><div><p>ДИНАР &nbsp; / &nbsp; POSTGRESQL 18.7 &nbsp; / &nbsp; КОНСПЕКТ ДЛЯ ЗАЩИТЫ</p><h1>Как работает база отеля</h1><p>От первого запроса в pgAdmin до проверки брони и истории цен. Инструкция и отчёт о происхождении решений в одном файле.</p><nav><a href="#s1">1. Запуск</a><a href="#s2">2. Требования</a><a href="#s3">3. Расхождения</a><a href="#s4">4. Таблицы</a><a href="#s5">5. Практика</a><a href="#s6">6. 15 запросов</a><a href="#s7">7. Имена в коде</a><a href="#s8">8. Развёртывание</a><a href="#s9">9. Защита</a></nav></div></header><main>
+<aside><b>До сдачи обсуди с семинаристом использование ИИ.</b> В документе «Требования к проекту — 1 семестр (1).docx» разрешены только иллюстрации вне схем БД с указанием авторства и промпта, а также синтетические данные с полным промптом и метаданными модели. Gemini составлял ТЗ и проверял работу, Codex писал SQL, генератор, тесты и README. Это выходит за рамки перечисленных исключений. По регламенту несанкционированное использование грозит пересдачей. Покажи преподавателю фактический вклад и согласуй, что нужно выполнить самостоятельно. Успешный запуск кода не означает допуск.</aside>
+<section id="s1"><h2>01 · Как открыть готовую базу</h2>
+<ol><li>В меню «Пуск» открой <b>pgAdmin 4</b>. Слева раскрой <b>Servers → Hotel - PostgreSQL 18 → Databases → hotel_check → Schemas → hotel → Tables</b>. Внутри 12 таблиц. База — контейнер, схема — группа объектов внутри неё.</li>
+<li>Чтобы увидеть строки, нажми правой кнопкой на <b>bookings → View/Edit Data → All Rows</b>. Для просмотра ничего сохранять не нужно. В узле <b>Columns</b> видны типы полей, в <b>Constraints</b> — ограничения.</li>
+<li>Выдели <b>hotel_check → Tools → Query Tool</b>. Вставь блок ниже, выдели его и нажми <b>F5</b>. Результат появится в <b>Data Output</b>, сообщения и ошибки — в <b>Messages</b>.</li></ol>
+<pre class="sql">SELECT current_database() AS db, count(*) AS bookings
+FROM hotel.bookings;</pre>
+<p>Ожидается <b>hotel_check · 90</b> на исходном наборе. Для обычного просмотра запускать установочные скрипты не нужно.</p>
+<h3>После перезагрузки Windows</h3>
+<p>Сервер установлен в профиле пользователя без автозапуска. Если pgAdmin сообщает «Connection refused», открой PowerShell и выполни проверку. Следующие команды относятся к компьютеру Динара.</p>
+<pre class="">$pg = "$env:LOCALAPPDATA\Programs\PostgreSQL\18"
+$bin = "$pg\pgsql\bin"
+&amp; "$bin\pg_ctl.exe" -D "$pg\data" status
+if ($LASTEXITCODE -eq 3) {
+    &amp; "$bin\pg_ctl.exe" -D "$pg\data" -l "$pg\server.log" -w start
+}
+&amp; "$bin\psql.exe" -h localhost -p 5432 -U $env:USERNAME -d hotel_check</pre>
+<p>В консоли psql введи <code>\dt hotel.*</code> для списка таблиц, <code>\d hotel.bookings</code> для структуры или <code>\q</code> для выхода. В pgAdmin нажми <b>Connect Server</b> и <b>Refresh</b>. Если профиль подключения потерян, в Servers → Register → Server задай любое имя, хост <code>localhost</code>, порт <code>5432</code>, Maintenance database <code>hotel_check</code>, роль <code>hello</code>. Пароль хранится локально в pgpass.conf. Не публикуй этот файл.</p></section>
+<section id="s2"><h2>02 · Что было задано и что сделали мы</h2>
+<p>Сверка по исходному DOCX, трём PNG Динара и фактическому коду. Gemini предложил структуру разбора и сценарий защиты. Числа в колонке результата относятся к исходной загрузке.</p>
+<table><thead><tr><th>Пункт курса</th><th>Требование</th><th>Результат и собственные решения</th></tr></thead><tbody><tr><td>Тема</td><td>Согласование с семинаристом, практическое использование данных.</td><td>Тема отеля и три схемы были переданы до начала разработки. Поиск, бронирование, начисления и аналитика реализованы. Согласование темы не подтверждено.</td></tr><tr><td>Модели</td><td>10–12 сущностей, «воронья лапка», атрибуты и ключи, физические типы и ограничения. Все уровни должны совпадать.</td><td>10 сущностей на концептуальной схеме, 12 таблиц на остальных. PNG скопированы без изменений, физический файл переименован. Есть отличия от кода, см. раздел 3.</td></tr><tr><td>Создание БД</td><td>SQL-скрипт с таблицами и связями.</td><td>Названия таблиц и полей пришли из схем. Мы написали DDL, выбрали имя схемы hotel, имена ограничений, проверки форматов и порядок пересоздания.</td></tr><tr><td>Заполнение</td><td>CSV, от 50 строк в каждой таблице, примеры всех связей.</td><td>12 CSV, 1 031 строка. Мы выбрали Node.js, seed 42, состав записей, даты, цены и способ импорта через psql. В README описан автономный запуск генератора. Это не раскрывает вклад ИИ в его создание.</td></tr><tr><td>Запросы</td><td>15 содержательных SELECT с комментариями, JOIN, подзапросами и оконными функциями.</td><td>Сценарии, псевдонимы, CTE и даты подобрали мы. Все 15 запросов дали строки.</td></tr><tr><td>Доп. 1</td><td>Обосновать поля и типы индексов. Число не задано.</td><td>Выбрали 6 индексов для поиска, соединений и расчётов.</td></tr><tr><td>Доп. 2</td><td>5–6 представлений с объяснением выбора материализации.</td><td>Придумали 5 обычных и одну материализованную сводку.</td></tr><tr><td>Доп. 3</td><td>4–5 содержательных функций или процедур с примерами.</td><td>Написали 3 функции и 2 процедуры. Имена, параметры и алгоритмы выбирали сами.</td></tr><tr><td>Доп. 4</td><td>3–4 бизнес-триггера с примерами.</td><td>Реализовали проверку тарифа, контроль вместимости и пересчёт услуг. Идея проверки тарифа уже есть в PNG.</td></tr><tr><td>Доп. 5</td><td>Для хотя бы одного измерения выбрать SCD 2, 3 или 4 и автоматически сохранять прошлую версию.</td><td>SCD 2 для tariffs уже на схемах. Реализация через два отдельных триггера и перевод прошлых броней на архивную строку — наше решение.</td></tr><tr><td>Проверка</td><td>Нужны примеры функций, процедур и триггеров.</td><td>Объединили в тесты с ASSERT, проверкой отказов и откатом. PGlite, локальная установка PostgreSQL, pgAdmin и эта памятка — средства работы, отдельных баллов за них в DOCX нет.</td></tr></tbody></table></section><section id="s3"><h2>03 · Где реализация отличается от схемы</h2>
+<p>Открыть схемы — <a href="schemas/conceptual_schema.png">концептуальная</a>, <a href="schemas/logical_schema.png">логическая</a>, <a href="schemas/physical_schema.png">физическая</a>. Сравни с <a href="base_part/01_ddl.sql">base_part/01_ddl.sql</a> и <a href="advanced_part/04_triggers.sql">advanced_part/04_triggers.sql</a>. Все три PNG совпали с оригиналами по контрольным суммам.</p>
+<table><thead><tr><th>Объект</th><th>Физическая схема Динара</th><th>Реализация в SQL</th></tr></thead><tbody><tr><td>ФИО гостей и сотрудников, employees.position</td><td>VARCHAR(60)</td><td>VARCHAR(50)</td></tr><tr><td>guests.passport_series</td><td>VARCHAR(12)</td><td>VARCHAR(10)</td></tr><tr><td>rooms.floor и tariffs.price_per_night</td><td>Допускается ноль, ≥ 0.</td><td>Только положительные значения.</td></tr><tr><td>rooms.status</td><td>available, occupied, maintenance, out_of_service</td><td>available, occupied, maintenance, cleaning. Уборка и вывод из эксплуатации имеют разный смысл.</td></tr><tr><td>bookings.status</td><td>created по умолчанию, confirmed, checked_in, completed, cancelled</td><td>confirmed по умолчанию, также pending, checked_in, checked_out, cancelled.</td></tr><tr><td>payments.payment_method</td><td>cash, card, transfer, online</td><td>cash, card, bank_transfer, online</td></tr><tr><td>Уникальность версии</td><td>UNIQUE (tariff_code, valid_from)</td><td>Отдельного UNIQUE на пару нет. EXCLUDE исключает совпадение начала непустых периодов одного кода. Индекс uq_tariffs_current_code допускает максимум одну текущую версию.</td></tr><tr><td>Срок тарифа</td><td>Проверка на весь срок брони.</td><td>Триггер проверяет тип, сезон и версию на день заезда. Выезд за пределы сезона отдельно не проверяется.</td></tr><tr><td>Контакты и даты</td><td>Базовые типы, обязательность, уникальность.</td><td>Добавлены шаблоны телефона и почты, проверка даты рождения. Телефон допускает плюс и 10–15 цифр.</td></tr></tbody></table>
+<p><b>Что уже было на схеме.</b> Возраст 0–120, граница 18 лет, уникальная пара серии и номера паспорта, защита от пересечений, расширение btree_gist, текущая версия тарифа и цена услуги на момент заказа. Мы дали правилам SQL-имена и реализовали их. Минимум одного проживающего обеспечивает процедура создания. Прямое удаление последнего проживающего не запрещено.</p>
+<p>До сдачи согласуйте правила в команде и приведите схему и реализацию к одному варианту. При подготовке отчёта эти расхождения не исправлялись.</p></section>
+<section id="s4"><h2>04 · Как читать 12 таблиц</h2>
+<p>Центр модели — <b>bookings</b>. В самой брони указан заказчик. Все проживающие перечислены отдельно. Номер комнаты <code>102</code> и её внутренний ключ <code>room_id = 2</code> выполняют разные задачи.</p>
+<table><thead><tr><th>Таблица и CSV</th><th>Строк</th><th>Смысл и поля</th></tr></thead><tbody><tr><td><a href="data/room_types.csv">room_types</a></td><td>50</td><td>Категория, площадь, вместимость и кровати<br><code>room_type_id, name, capacity, area_m2, beds_count</code></td></tr><tr><td><a href="data/rooms.csv">rooms</a></td><td>60</td><td>Конкретный номер, этаж, состояние и тип<br><code>room_id, room_number, floor, status, room_type_id</code></td></tr><tr><td><a href="data/amenities.csv">amenities</a></td><td>50</td><td>Справочник удобств<br><code>amenity_id, name</code></td></tr><tr><td><a href="data/room_amenities.csv">room_amenities</a></td><td>180</td><td>Оснащение номера<br><code>room_id, amenity_id</code></td></tr><tr><td><a href="data/services.csv">services</a></td><td>50</td><td>Услуга и её цена в справочнике<br><code>service_id, name, price</code></td></tr><tr><td><a href="data/guests.csv">guests</a></td><td>80</td><td>Заказчики и проживающие<br><code>guest_id, last_name, first_name, middle_name, birth_date, phone, email, passport_series, passport_number</code></td></tr><tr><td><a href="data/employees.csv">employees</a></td><td>50</td><td>Кто оформил бронь<br><code>employee_id, last_name, first_name, middle_name, phone, hire_date, position</code></td></tr><tr><td><a href="data/tariffs.csv">tariffs</a></td><td>70</td><td>Версии цен по типу номера и сезону<br><code>tariff_id, tariff_code, room_type_id, season_name, price_per_night, season_start, season_end, valid_from, valid_to, is_current</code></td></tr><tr><td><a href="data/bookings.csv">bookings</a></td><td>90</td><td>Даты, заказчик, номер, сотрудник, тариф и итог<br><code>booking_id, guest_id, room_id, employee_id, tariff_id, check_in_date, check_out_date, status, total_amount, created_at</code></td></tr><tr><td><a href="data/booking_guests.csv">booking_guests</a></td><td>156</td><td>Проживающие на дату заезда<br><code>booking_id, guest_id, age, is_child</code></td></tr><tr><td><a href="data/booking_services.csv">booking_services</a></td><td>100</td><td>Количество услуг и цена за единицу<br><code>booking_id, service_id, quantity, unit_price</code></td></tr><tr><td><a href="data/payments.csv">payments</a></td><td>95</td><td>Отдельные операции оплаты<br><code>payment_id, booking_id, amount, payment_method, paid_at</code></td></tr></tbody></table>
+<p><b>Связи.</b> Один тип → много номеров. Один гость → много броней. Связи «многие ко многим» представлены парами ключей в room_amenities, booking_guests и booking_services. У пары «бронь и услуга» есть количество и цена. Вместо повтора пары меняют количество.</p>
+<p><b>Нормализация.</b> ФИО не дублируется в бронях, свойства категории хранятся в одном месте. Это иллюстрирует принцип 3НФ. Цена продажи unit_price остаётся прежней при смене прайса. total_amount — сохранённый расчёт. Изменение дат брони напрямую не запускает пересчёт услуг.</p>
+<details><summary>Все 57 именованных ограничений DDL по таблицам</summary><p>pk — первичный ключ, fk — внешний, uq — уникальность, chk — проверка значения, ex — запрет конфликтующих строк. Всего 12 PK, 13 FK, 7 UNIQUE, 23 CHECK, 2 EXCLUDE. NOT NULL и отдельные индексы сюда не входят.</p><table><thead><tr><th>Таблица</th><th>Имена</th></tr></thead><tbody><tr><td>room_types</td><td><code>pk_room_types, uq_room_types_name, chk_room_types_capacity, chk_room_types_area, chk_room_types_beds</code></td></tr><tr><td>rooms</td><td><code>pk_rooms, uq_rooms_number, chk_rooms_floor, chk_rooms_status, fk_rooms_type</code></td></tr><tr><td>amenities</td><td><code>pk_amenities, uq_amenities_name</code></td></tr><tr><td>room_amenities</td><td><code>fk_room_amenities_room, fk_room_amenities_amenity, pk_room_amenities</code></td></tr><tr><td>services</td><td><code>pk_services, uq_services_name, chk_services_price</code></td></tr><tr><td>guests</td><td><code>pk_guests, chk_guests_birth_date, chk_guests_phone, uq_guests_email, chk_guests_email, uq_guests_passport</code></td></tr><tr><td>employees</td><td><code>pk_employees, uq_employees_phone, chk_employees_phone</code></td></tr><tr><td>tariffs</td><td><code>pk_tariffs, fk_tariffs_type, chk_tariffs_price, chk_tariffs_season, chk_tariffs_validity, chk_tariffs_current, ex_tariffs_validity</code></td></tr><tr><td>bookings</td><td><code>pk_bookings, fk_bookings_guest, fk_bookings_room, fk_bookings_employee, fk_bookings_tariff, chk_bookings_status, chk_bookings_total, chk_bookings_dates, ex_bookings_room</code></td></tr><tr><td>booking_guests</td><td><code>fk_booking_guests_booking, fk_booking_guests_guest, chk_booking_guests_age, pk_booking_guests, chk_booking_guests_child</code></td></tr><tr><td>booking_services</td><td><code>fk_booking_services_booking, fk_booking_services_service, chk_booking_services_quantity, chk_booking_services_price, pk_booking_services</code></td></tr><tr><td>payments</td><td><code>pk_payments, fk_payments_booking, chk_payments_amount, chk_payments_method</code></td></tr></tbody></table></details></section>
+<section id="s5"><h2>05 · Практика в pgAdmin</h2>
+<p>Выполняй блоки по одному в Query Tool. Используй даты из CSV за 2024–2025 годы. На сегодняшнюю дату сезон может уже закончиться.</p>
+<h3>Проверь счёт по брони № 1</h3>
+<pre class="sql">SELECT b.booking_id, r.room_number,
+       b.check_out_date - b.check_in_date AS nights,
+       t.price_per_night, v.total_amount, v.paid_amount, v.balance_due
+FROM hotel.bookings b JOIN hotel.rooms r USING (room_id)
+JOIN hotel.tariffs t USING (tariff_id)
+JOIN hotel.v_booking_balances v USING (booking_id)
+WHERE b.booking_id = 1;</pre>
+<pre class="sql">SELECT s.name, bs.quantity, bs.unit_price, bs.quantity * bs.unit_price AS subtotal
+FROM hotel.booking_services bs JOIN hotel.services s USING (service_id)
+WHERE bs.booking_id = 1;</pre>
+<p>Номер 101. Три ночи × 2 100 + два завтрака × 250 = <b>6 800</b>. Два платежа по 3 400 закрыли долг. Если соединить несколько услуг с несколькими платежами напрямую, строки перемножатся. Поэтому расчёт оплат вынесен в отдельное представление.</p>
+<h3>Найди номер для двоих</h3>
+<pre class="sql">SELECT * FROM hotel.fn_get_available_rooms('2025-07-01', '2025-07-04', 2::smallint)
+WHERE room_id = 2;</pre>
+<p>Для номера 102 ожидается 2 400 за ночь и 7 200 за три ночи. Исключаются ремонт и пересекающиеся неотменённые брони. Статус occupied сам по себе не запрещает бронирование на другой период.</p>
+<h3>Покажи изменение цены</h3>
+<pre class="sql">SELECT tariff_code, valid_from, valid_to, is_current, price_per_night
+FROM hotel.tariffs WHERE tariff_code = 'T2' ORDER BY valid_from;</pre>
+<p>В 2024 году цена 2 200, с 1 января 2025 года — 2 400. Период [начало, конец) исключает конечную дату. В день выезда можно заселить следующего гостя. NULL в valid_to означает открытую верхнюю границу версии. Даты сезона проверяются отдельно.</p>
+<h3>Сверь сохранённые суммы</h3>
+<pre class="sql">SELECT count(*) AS discrepancies FROM hotel.bookings
+WHERE total_amount IS DISTINCT FROM hotel.fn_calculate_booking_total(booking_id);</pre>
+<p>Ожидается 0. Любое другое число показывает, сколько счетов следует проверить.</p>
+<h3>Создание и отмена на тестовой копии</h3>
+<p>Используй копию из раздела 8. Открой <a href="advanced_part/06_tests.sql">advanced_part/06_tests.sql</a> в Query Tool на этой копии и выполни целиком. Файл проверяет доступность, создаёт бронь, ловит ожидаемые отказы, меняет услуги и тариф, отменяет бронь и откатывает изменения. При перезапуске счётчиков временно блокируются таблицы. Закрой незавершённые транзакции в других вкладках.</p>
+<pre class="demo">BEGIN;
+DO $$
+DECLARE new_id bigint;
+BEGIN
+    CALL hotel.sp_create_booking(1, 2, 1, '2025-07-01', '2025-07-04', new_id, 54::smallint);
+    RAISE NOTICE 'Сумма %', hotel.fn_calculate_booking_total(new_id);
+    CALL hotel.sp_cancel_booking(new_id);
+END;
+$$;
+ROLLBACK;</pre>
+<p>В Messages появится сумма 7 200. new_id — переменная только этой памятки. Обычный ROLLBACK вернёт строки, но может оставить пропуск в нумерации. Штатный тест дополнительно перезапускает счётчики внутри транзакции. При прерванной транзакции выполни <code>ROLLBACK;</code> в той же вкладке.</p></section><section id="s6"><h2>06 · Карта всех 15 запросов</h2>
+<p>Открой <a href="base_part/03_select_queries.sql">base_part/03_select_queries.sql</a> через значок папки в Query Tool. Сначала выполни <code>SET search_path TO hotel, public;</code> в этом окне. Затем выдели целиком нужный запрос, включая WITH, и нажми F5. Числа ниже получены при полном прогоне psql. Раскрой название, чтобы увидеть SQL.</p>
+<table><thead><tr><th>№</th><th>Что возвращает запрос</th><th>Имена результата и CTE</th><th>Строк</th></tr></thead><tbody><tr><td>1</td><td><details><summary>карточки неотменённых броней для администратора.</summary><pre class="">SELECT b.booking_id, concat_ws(' ', g.last_name, g.first_name, g.middle_name) AS guest,
+       r.room_number, rt.name, concat_ws(' ', e.last_name, e.first_name, e.middle_name) AS employee,
+       t.season_name, b.check_out_date - b.check_in_date AS nights, b.total_amount
+FROM bookings b
+JOIN guests g USING (guest_id)
+JOIN rooms r USING (room_id)
+JOIN room_types rt USING (room_type_id)
+JOIN employees e USING (employee_id)
+JOIN tariffs t USING (tariff_id)
+WHERE b.status &lt;&gt; 'cancelled';</pre></details></td><td><code>guest, employee, nights</code></td><td>86</td></tr><tr><td>2</td><td><details><summary>номерной фонд, средняя текущая цена и спрос по типам.</summary><pre class="">SELECT rt.room_type_id, rt.name, count(DISTINCT r.room_id) AS rooms_count,
+       avg(t.price_per_night) AS avg_price, count(DISTINCT b.booking_id) AS bookings_count
+FROM room_types rt
+LEFT JOIN rooms r USING (room_type_id)
+LEFT JOIN bookings b ON b.room_id = r.room_id AND b.status &lt;&gt; 'cancelled'
+LEFT JOIN tariffs t ON t.room_type_id = rt.room_type_id AND t.is_current
+GROUP BY rt.room_type_id;</pre></details></td><td><code>rooms_count, avg_price, bookings_count</code></td><td>50</td></tr><tr><td>3</td><td><details><summary>неоплаченные остатки по неотменённым броням.</summary><pre class="">SELECT b.booking_id, b.total_amount, coalesce(sum(p.amount), 0) AS paid,
+       b.total_amount - coalesce(sum(p.amount), 0) AS debt
+FROM bookings b LEFT JOIN payments p USING (booking_id)
+WHERE b.status &lt;&gt; 'cancelled'
+GROUP BY b.booking_id
+HAVING coalesce(sum(p.amount), 0) &lt; b.total_amount OR count(p.payment_id) = 0;</pre></details></td><td><code>paid, debt</code></td><td>21</td></tr><tr><td>4</td><td><details><summary>популярность и выручка услуг с учётом услуг без продаж.</summary><pre class="">SELECT s.name, count(b.booking_id) AS orders,
+       coalesce(sum(bs.quantity) FILTER (WHERE b.booking_id IS NOT NULL), 0) AS units,
+       coalesce(sum(bs.quantity * bs.unit_price) FILTER (WHERE b.booking_id IS NOT NULL), 0) AS revenue
+FROM services s
+LEFT JOIN booking_services bs USING (service_id)
+LEFT JOIN bookings b ON b.booking_id = bs.booking_id AND b.status &lt;&gt; 'cancelled'
+GROUP BY s.service_id
+ORDER BY orders DESC, revenue DESC;</pre></details></td><td><code>orders, units, revenue</code></td><td>50</td></tr><tr><td>5</td><td><details><summary>номера с тремя и более удобствами для подбора размещения.</summary><pre class="">SELECT r.room_number, count(*) AS amenities_count, string_agg(a.name, ', ' ORDER BY a.name) AS amenities
+FROM rooms r JOIN room_amenities ra USING (room_id) JOIN amenities a USING (amenity_id)
+GROUP BY r.room_id
+HAVING count(*) &gt;= 3;</pre></details></td><td><code>amenities_count, amenities</code></td><td>40</td></tr><tr><td>6</td><td><details><summary>свободные номера на три ночи с 10 июня.</summary><pre class="">SELECT r.room_number, r.floor
+FROM rooms r
+WHERE r.status &lt;&gt; 'maintenance' AND NOT EXISTS (
+    SELECT 1 FROM bookings b
+    WHERE b.room_id = r.room_id AND b.status &lt;&gt; 'cancelled'
+      AND daterange(b.check_in_date, b.check_out_date, '[)') &amp;&amp; daterange('2025-06-10', '2025-06-13', '[)')
+);</pre></details></td><td><code>room_number, floor</code></td><td>15</td></tr><tr><td>7</td><td><details><summary>гости с суммой броней выше средней среди заказчиков.</summary><pre class="">SELECT g.guest_id, g.last_name, g.first_name, sum(b.total_amount) AS spent
+FROM guests g JOIN bookings b USING (guest_id)
+WHERE b.status &lt;&gt; 'cancelled'
+GROUP BY g.guest_id
+HAVING sum(b.total_amount) &gt; (
+    SELECT avg(spending) FROM (
+        SELECT sum(total_amount) AS spending FROM bookings WHERE status &lt;&gt; 'cancelled' GROUP BY guest_id
+    ) totals
+);</pre></details></td><td><code>spent, spending</code></td><td>29</td></tr><tr><td>8</td><td><details><summary>процент изменения цены относительно предыдущей версии тарифа.</summary><pre class="">WITH history AS (
+    SELECT tariff_code, price_per_night, is_current,
+           lag(price_per_night) OVER (PARTITION BY tariff_code ORDER BY valid_from) AS old_price
+    FROM tariffs
+)
+SELECT tariff_code, old_price, price_per_night, round(100 * (price_per_night - old_price) / old_price, 2) AS change_pct
+FROM history WHERE is_current AND old_price IS NOT NULL;</pre></details></td><td><code>CTE history, old_price, change_pct</code></td><td>20</td></tr><tr><td>9</td><td><details><summary>состав семейных броней и контроль вместимости.</summary><pre class="">SELECT b.booking_id, count(*) FILTER (WHERE NOT bg.is_child) AS adults,
+       count(*) FILTER (WHERE bg.is_child) AS children, rt.capacity, count(*) &lt;= rt.capacity AS fits
+FROM bookings b JOIN rooms r USING (room_id) JOIN room_types rt USING (room_type_id)
+JOIN booking_guests bg USING (booking_id)
+WHERE EXISTS (SELECT 1 FROM booking_guests c WHERE c.booking_id = b.booking_id AND c.is_child)
+GROUP BY b.booking_id, rt.capacity;</pre></details></td><td><code>adults, children, fits</code></td><td>58</td></tr><tr><td>10</td><td><details><summary>доля отмен и выручка сотрудников с нагрузкой выше средней.</summary><pre class="">WITH stats AS (
+    SELECT e.employee_id, e.last_name, count(b.booking_id) AS n,
+           count(*) FILTER (WHERE b.status = 'cancelled') AS cancelled,
+           coalesce(sum(b.total_amount) FILTER (WHERE b.status IN ('confirmed','checked_out')), 0) AS revenue
+    FROM employees e LEFT JOIN bookings b USING (employee_id)
+    GROUP BY e.employee_id
+)
+SELECT employee_id, last_name, n, round(100.0 * cancelled / n, 2) AS cancelled_pct, revenue
+FROM stats WHERE n &gt; (SELECT avg(n) FROM stats);</pre></details></td><td><code>CTE stats, n, cancelled, revenue, cancelled_pct</code></td><td>40</td></tr><tr><td>11</td><td><details><summary>сезонный рейтинг типов номеров по стоимости броней.</summary><pre class="">SELECT t.season_name, rt.name, sum(b.total_amount) AS revenue,
+       dense_rank() OVER (PARTITION BY t.season_name ORDER BY sum(b.total_amount) DESC) AS place
+FROM bookings b JOIN tariffs t USING (tariff_id) JOIN room_types rt USING (room_type_id)
+WHERE b.status &lt;&gt; 'cancelled'
+GROUP BY t.season_name, rt.name;</pre></details></td><td><code>revenue, place</code></td><td>50</td></tr><tr><td>12</td><td><details><summary>две самые дорогие брони каждого типа номера.</summary><pre class="">WITH ranked AS (
+    SELECT r.room_type_id, b.booking_id, b.total_amount,
+           row_number() OVER (PARTITION BY r.room_type_id ORDER BY b.total_amount DESC, b.booking_id) AS rn
+    FROM bookings b JOIN rooms r USING (room_id)
+    WHERE b.status &lt;&gt; 'cancelled'
+)
+SELECT * FROM ranked WHERE rn &lt;= 2;</pre></details></td><td><code>CTE ranked, rn</code></td><td>76</td></tr><tr><td>13</td><td><details><summary>поступления по месяцам, предыдущий месяц с оплатами и накопленная сумма.</summary><pre class="">WITH monthly AS (
+    SELECT date_trunc('month', paid_at) AS month, sum(amount) AS revenue
+    FROM payments GROUP BY 1
+)
+SELECT month, revenue, lag(revenue) OVER (ORDER BY month) AS previous,
+       sum(revenue) OVER (ORDER BY month) AS running_total
+FROM monthly ORDER BY month;</pre></details></td><td><code>CTE monthly, month, revenue, previous, running_total</code></td><td>3</td></tr><tr><td>14</td><td><details><summary>история тарифов и абсолютное изменение цены.</summary><pre class="">WITH versions AS (
+    SELECT tariff_code, valid_from, price_per_night,
+           lag(price_per_night) OVER (PARTITION BY tariff_code ORDER BY valid_from) AS previous
+    FROM tariffs
+)
+SELECT *, price_per_night - previous AS difference FROM versions;</pre></details></td><td><code>CTE versions, previous, difference</code></td><td>70</td></tr><tr><td>15</td><td><details><summary>доля и средний размер платежа по способу оплаты.</summary><pre class="">SELECT payment_id, payment_method, amount,
+       round(100 * amount / sum(amount) OVER (PARTITION BY payment_method), 2) AS share_pct,
+       avg(amount) OVER (PARTITION BY payment_method) AS avg_payment
+FROM payments;</pre></details></td><td><code>share_pct, avg_payment</code></td><td>95</td></tr></tbody></table>
+<p><b>Как читать.</b> JOIN объединяет связанные строки. LEFT JOIN сохраняет даже услугу без продаж. WHERE фильтрует строки до группировки, HAVING — готовые группы. В № 6 NOT EXISTS отбрасывает занятые комнаты. В № 8 LAG берёт предыдущую цену до отбора текущих версий. В № 13 сравнение идёт с предыдущим месяцем, в котором были платежи. Пропущенные месяцы не заполняются нулями.</p>
+<p><b>Псевдонимы таблиц в SELECT.</b> <code>b = bookings · g = guests · e = employees · r = rooms · rt = room_types · t = tariffs · p = payments · s = services · bs = booking_services · ra = room_amenities · a = amenities · bg и c = booking_guests</code>. В № 7 totals — подзапрос с суммами spending по гостям. Эти сокращения действуют только внутри своего запроса. CTE — временно названный результат WITH.</p></section>
+<section id="s7"><h2>07 · Какие имена и алгоритмы придумали мы</h2>
+<p>Имена полей из раздела 4 относятся к модели Динара. Названия объектов ниже, имена локальных переменных, конкретные сценарии и SQL-код выбраны в ходе совместной работы. Папки и README предложены регламентом. Имя базы hotel_check выбрано для локального прогона, hotel — имя схемы в скриптах.</p>
+<h3>Индексы · <a href="advanced_part/01_indexes.sql">advanced_part/01_indexes.sql</a></h3>
+<table><thead><tr><th>Имя</th><th>Для чего выбрали</th></tr></thead><tbody><tr><td><code>idx_bookings_guest_id</code></td><td>B-tree для поиска истории гостя по внешнему ключу.</td></tr><tr><td><code>idx_bookings_employee_id</code></td><td>B-tree для соединения броней с сотрудниками.</td></tr><tr><td><code>idx_bookings_active_dates</code></td><td>Частичный B-tree для отбора заездов и выездов без отмен.</td></tr><tr><td><code>idx_payments_booking_inc</code></td><td>Покрывающий B-tree позволяет суммировать оплаты брони по индексу.</td></tr><tr><td><code>idx_tariffs_room_type_current</code></td><td>Частичный B-tree хранит текущую цену по типу без истории.</td></tr><tr><td><code>idx_guests_phone_hash</code></td><td>Hash для точного поиска по телефону.</td></tr></tbody></table>
+<p>На маленьких таблицах планировщик вправе предпочесть полное чтение. Показать план можно через <code>EXPLAIN SELECT * FROM hotel.bookings WHERE guest_id = 1;</code>. Наличие индекса само по себе не доказывает ускорения.</p>
+<h3>Представления · <a href="advanced_part/02_views.sql">advanced_part/02_views.sql</a></h3>
+<table><thead><tr><th>Объект</th><th>Для чего открывать</th><th>Строк в примере</th></tr></thead><tbody><tr><td>v_current_tariffs</td><td>Текущий прайс. Обновляемое, LOCAL CHECK OPTION не позволяет скрыть строку из результата при записи через представление.</td><td>50</td></tr><tr><td>v_active_bookings</td><td>Все неотменённые брони, в том числе завершённые. guest_name, room_type, employee_name, nights.</td><td>86</td></tr><tr><td>v_booking_balances</td><td>Начислено, оплачено (paid_amount), остаток (balance_due). Для взыскания долга исключи отмены.</td><td>90</td></tr><tr><td>v_room_catalog</td><td>Подбор по удобствам amenities_list и минимальной цене min_current_price.</td><td>60</td></tr><tr><td>v_guest_contacts</td><td>Обновляемые контакты без паспорта и даты рождения. Права на исходную таблицу это само по себе не ограничивает.</td><td>80</td></tr><tr><td>mv_monthly_revenue</td><td>Сохранённый отчёт. month, payments_count, unique_bookings, total_revenue, avg_payment.</td><td>3</td></tr></tbody></table>
+<p>Первые пять читают исходные данные при запросе. Последнее хранит результат до обновления. Уникальный индекс <code>uq_mv_monthly_revenue_month</code> позволяет выполнить <code>REFRESH MATERIALIZED VIEW CONCURRENTLY hotel.mv_monthly_revenue;</code> без блокировки чтения сводки.</p>
+<h3>Функции и процедуры · <a href="advanced_part/03_functions_procedures.sql">advanced_part/03_functions_procedures.sql</a></h3>
+<table><thead><tr><th>Сигнатура и параметры</th><th>Назначение</th></tr></thead><tbody><tr><td><code>fn_is_room_available(p_room_id, p_check_in, p_check_out)</code></td><td>Существует ли номер, верны ли даты и свободен ли интервал.</td></tr><tr><td><code>fn_calculate_booking_total(p_booking_id)</code></td><td>Стоимость ночей по версии тарифа плюс сумма quantity × unit_price.</td></tr><tr><td><code>fn_get_available_rooms(p_check_in, p_check_out, p_min_capacity DEFAULT 1)</code></td><td>Свободные номера с актуальным сезонным тарифом. Возвращает room_id, room_number, room_type, capacity, price_per_night и estimated_stay_cost.</td></tr><tr><td><code>sp_create_booking(p_guest_id, p_room_id, p_employee_id, p_check_in, p_check_out, OUT p_booking_id, p_guest_age DEFAULT 25)</code></td><td>Выбирает самый дешёвый подходящий тариф, при равной цене — меньший ID. Добавляет бронь и проживающего. OUT возвращает ключ и стоит перед аргументом с DEFAULT по правилам PostgreSQL. Возраст передаётся вручную.</td></tr><tr><td><code>sp_cancel_booking(p_booking_id)</code></td><td>Отменяет существующую бронь, кроме отменённой и завершённой. Занятый номер освобождается, если нет других заселённых броней.</td></tr></tbody></table>
+<p>Префикс p_ обозначает параметр. Входы — идентификаторы гостя, номера, сотрудника или брони, даты заезда и выезда, минимальная вместимость и возраст. Функции вызываются через SELECT, процедуры через CALL. При прямом CALL из SQL на место OUT передай NULL. В блоке PL/pgSQL передай переменную.</p>
+<h3>Триггеры · <a href="advanced_part/04_triggers.sql">advanced_part/04_triggers.sql</a> и <a href="advanced_part/05_versioning_scd2.sql">advanced_part/05_versioning_scd2.sql</a></h3>
+<table><thead><tr><th>Имя → функция</th><th>Момент и назначение</th></tr></thead><tbody><tr><td>trg_bookings_validate_tariff → validate_tariff</td><td>До вставки или правки брони сверяет тип комнаты и дату заезда с тарифом.</td></tr><tr><td>trg_booking_guests_check_capacity → check_capacity</td><td>До добавления проживающего или смены брони блокирует строку брони и проверяет число мест.</td></tr><tr><td>trg_booking_services_recalc_total → recalc_total</td><td>После добавления, изменения или удаления услуги обновляет итог. При переносе обрабатывает обе брони.</td></tr><tr><td>trg_tariffs_scd2_before → tariffs_scd2_before</td><td>Перед UPDATE защищает архив, код и тип номера. При изменении цены или сезона берёт заданную более позднюю дату или максимум из сегодняшней даты и прежнего начала плюс день.</td></tr><tr><td>trg_tariffs_scd2_after → tariffs_scd2_after</td><td>После смены цены или сезона вставляет старую версию с новым ключом. Брони до границы получают этот ключ. Текущая версия сохраняет прежний ключ.</td></tr></tbody></table>
+<p><b>Ограничение.</b> При смене цены ранее созданные брони с заездом после границы остаются на текущем тарифе. Их сохранённый итог автоматически не обновляется этим триггером. Для проверки используй сверку из раздела 5. OLD, NEW, TG_OP, FOUND и SQLERRM предоставляет PostgreSQL.</p>
+<h3>Все локальные переменные из DECLARE</h3>
+<table><thead><tr><th>Где</th><th>Имя и тип</th><th>Что хранит</th></tr></thead><tbody><tr><td>03 · создание</td><td>rate hotel.tariffs%ROWTYPE</td><td>Строка выбранного тарифа.</td></tr><tr><td>03 · отмена</td><td>room bigint</td><td>Внутренний ключ освобождаемой комнаты.</td></tr><tr><td>04 · вместимость</td><td>places smallint</td><td>Допустимое число проживающих.</td></tr><tr><td>05 · версия</td><td>v_hist_tariff_id bigint</td><td>Ключ вставленной архивной версии.</td></tr><tr><td>06 · тесты</td><td>id bigint, hist bigint, before_sum numeric</td><td>Ключ новой брони, ключ архивного тарифа и сумма до переноса услуги.</td></tr></tbody></table>
+<h3>Словарь генератора · <a href="data/generate_data.mjs">data/generate_data.mjs</a></h3>
+<table><thead><tr><th>Имена</th><th>Значение</th></tr></thead><tbody><tr><td>seed, random(n), range(n)</td><td>Начальное значение 42, псевдослучайное число от 0 до n−1, последовательность от 1 до n.</td></tr><tr><td>save(table, header, rows), row, csv, writeFileSync</td><td>Имя таблицы, заголовок, массив записей, одна запись, текст CSV и стандартная запись файла Node.js.</td></tr><tr><td>id, i, j, _, name</td><td>Идентификатор, индексы и счётчики, неиспользуемый аргумент, название.</td></tr><tr><td>types, rooms, capacity, floor, amenities, names, services</td><td>Типы и номера, вместимость, этаж, удобства, названия услуг и сами услуги.</td></tr><tr><td>person(id), surname, first, guests</td><td>Сборка ФИО, фамилия, имя, массив гостей.</td></tr><tr><td>tariffs, current, type, tariff, year, month, date</td><td>Версии тарифов, признак текущей версии, ключи типа и тарифа, год, месяц и начало строки даты.</td></tr><tr><td>bookings, residents, extras, payments</td><td>Массивы броней, проживающих, заказанных услуг и платежей.</td></tr><tr><td>room, status, guest, group, g, age</td><td>Комната, статус, заказчик, состав группы, отдельный гость и возраст.</td></tr><tr><td>service, price, qty, total, parts, part, method</td><td>Услуга, цена, количество, итог, число частей платежа, номер части и способ оплаты.</td></tr></tbody></table></section><section id="s8"><h2>08 · Как развернуть с нуля в отдельной базе</h2>
+<aside><b>Не запускай первые два файла на базе с нужными данными.</b> В 01_ddl.sql есть DROP SCHEMA hotel CASCADE. В 02_load_data.sql есть TRUNCATE с очисткой таблиц. Команды ниже создают отдельную базу hotel_practice и останавливаются, если она уже существует.</aside>
+<p>На этом ПК открой новое окно PowerShell. Если сервер выключен, сначала запусти его по разделу 1. Для другого ПК нужны PostgreSQL с psql и btree_gist, права на создание базы и расширения, собственный путь к bin и имя роли. Проверенная версия — 18.7. Node.js нужен только для повторной генерации. Команда <code>node data/generate_data.mjs</code> перезаписывает CSV, поэтому при обычном запуске её пропусти.</p>
+<pre class="">Set-Location "$HOME\Desktop\Data_Base"
+$bin = "$env:LOCALAPPDATA\Programs\PostgreSQL\18\pgsql\bin"
+$env:PGCLIENTENCODING = 'UTF8'
+$db = 'hotel_practice'
+&amp; "$bin\createdb.exe" -h localhost -p 5432 -U $env:USERNAME $db
+if ($LASTEXITCODE -ne 0) { throw 'База не создана. Проверь имя и подключение.' }
+$files = @(
+    'base_part/01_ddl.sql'
+    'base_part/02_load_data.sql'
+    'base_part/03_select_queries.sql'
+    'advanced_part/01_indexes.sql'
+    'advanced_part/02_views.sql'
+    'advanced_part/03_functions_procedures.sql'
+    'advanced_part/04_triggers.sql'
+    'advanced_part/05_versioning_scd2.sql'
+    'advanced_part/06_tests.sql'
+)
+foreach ($file in $files) {
+    &amp; "$bin\psql.exe" -X -h localhost -p 5432 -U $env:USERNAME -d $db -v ON_ERROR_STOP=1 -P pager=off -f $file
+    if ($LASTEXITCODE -ne 0) { throw "Ошибка в $file" }
+}</pre>
+<p>После запуска обнови узел Databases в pgAdmin. Все файлы указаны в порядке выполнения. Переход в папку проекта нужен для относительных путей <code>\copy</code>. Эту команду понимает клиент psql. Обычный Query Tool не выполняет её как SQL.</p>
+<table><thead><tr><th>Скрипт</th><th>Что проверить</th></tr></thead><tbody><tr><td><a href="base_part/01_ddl.sql">base_part/01_ddl.sql</a></td><td>Расширение btree_gist и 12 таблиц. При чистом старте сообщение об отсутствии старой схемы ожидаемо.</td></tr><tr><td><a href="base_part/02_load_data.sql">base_part/02_load_data.sql</a></td><td>12 сообщений COPY, затем setval для 9 счётчиков. После импорта явных ID новый ключ должен идти за максимальным.</td></tr><tr><td><a href="base_part/03_select_queries.sql">base_part/03_select_queries.sql</a></td><td>15 непустых выборок на исходных CSV.</td></tr><tr><td><a href="advanced_part/01_indexes.sql">advanced_part/01_indexes.sql</a></td><td>Шесть индексов из раздела 7.</td></tr><tr><td><a href="advanced_part/02_views.sql">advanced_part/02_views.sql</a></td><td>Пять обычных представлений и одна материализованная сводка.</td></tr><tr><td><a href="advanced_part/03_functions_procedures.sql">advanced_part/03_functions_procedures.sql</a></td><td>Три функции и две процедуры.</td></tr><tr><td><a href="advanced_part/04_triggers.sql">advanced_part/04_triggers.sql</a></td><td>Три триггера бизнес-правил.</td></tr><tr><td><a href="advanced_part/05_versioning_scd2.sql">advanced_part/05_versioning_scd2.sql</a></td><td>Два триггера для одной задачи версионности.</td></tr><tr><td><a href="advanced_part/06_tests.sql">advanced_part/06_tests.sql</a></td><td>Пять сообщений OK и ROLLBACK. Нет ERROR. Откат здесь запланирован.</td></tr></tbody></table>
+<h3>Если что-то не работает</h3>
+<table><thead><tr><th>Симптом</th><th>Действие</th></tr></thead><tbody><tr><td>relation does not exist</td><td>Проверь подключение через SELECT current_database(); и используй префикс hotel. Если открыта новая вкладка, повтори SET search_path TO hotel, public;</td></tr><tr><td>Нет файла CSV</td><td>В PowerShell проверь Get-Location и Test-Path .\data\bookings.csv. Должен быть корень проекта.</td></tr><tr><td>Ошибки на обратной косой черте</td><td>Файл загрузки запускай через psql из PowerShell.</td></tr><tr><td>Функция с указанными типами не найдена</td><td>Проверь порядок параметров и приведение 2::smallint. Проверь, выполнен ли скрипт 03 из advanced_part.</td></tr><tr><td>Нет свободных номеров</td><td>Попробуй 1–4 июля 2025 года. Актуальная версия не обязательно попадает в сезон сегодняшней даты.</td></tr><tr><td>Тест не проходит после ручных правок</td><td>Проверь исходный набор в новой копии. Тесты зависят от конкретных ID, дат и сумм.</td></tr></tbody></table></section>
+<section id="s9"><h2>09 · План защиты на 5–7 минут</h2>
+<ol><li><b>Минута на модель.</b> Покажи три схемы. Объясни, как гость заказывает номер для нескольких человек и почему заказчик и проживающий — разные роли.</li>
+<li><b>Минута на целостность.</b> Покажи в DDL ex_bookings_room. Одинаковая комната и пересекающиеся даты запрещены одновременно. Отмена исключает бронь из проверки. btree_gist позволяет совместить равенство ключа с пересечением диапазонов в GiST.</li>
+<li><b>Две минуты на работу с данными.</b> Разбери счёт № 1 из раздела 5. Покажи № 6 для поиска свободной комнаты, № 8 для сравнения цен и № 13 для накопительной суммы. Объясни разницу между начислением и поступлением денег.</li>
+<li><b>Минута на автоматизацию.</b> Покажи перенос услуги в 06_tests.sql. У одной брони сумма уменьшается, у другой увеличивается. CHECK одной строки не меняет соседние записи. Для этого нужен триггер.</li>
+<li><b>Минута на историю.</b> Код T2 объединяет версии. SCD 2 сохраняет каждую версию отдельной строкой. В тесте цена меняется с 2 400 до 2 600 с 15 июля 2025 года. Заезд 1 июля остаётся по старой цене. Покажи откат и ограничения из раздела 3.</li></ol>
+<h3>Что ещё требуется для сдачи</h3>
+<p>По DOCX команда состоит из 2–4 человек. Работу распределяют равномерно, каждый должен понимать весь проект. Участники добавляют принимающего в репозиторий GitHub как коллаборатора и сдают этапы через Pull Request. На защите оценивают проект целиком. Обязательная часть при успешной сдаче даёт 5 баллов, каждый принятый доп — ещё один. Оценку выставляет преподаватель.</p>
+<p>Сроки в исходном документе без указания года: тема — 31.10, концептуальная схема — 07.11, логическая — 22.11, физическая и создание БД — 29.11, загрузка и 15 запросов — 05.12, дополнительные этапы — 31.12. На первичную проверку каждого пункта отведено два рабочих дня, всех пяти допов — до десяти. После срока нужна индивидуальная договорённость о продлении.</p>
+<p><b>Перед отправкой.</b> Согласуй использование ИИ и расхождения из раздела 3. Подготовь реальные сведения о вкладе команды, полные запросы и данные моделей для синтетических данных, если преподаватель принимает такой способ. Не приписывай авторство схемам, которое не проверено. Согласование темы, распределение участия, добавление проверяющего и PR здесь не подтверждены.</p>
+<p><b>Контрольный прогон.</b> Все девять файлов ранее прошли на локальном PostgreSQL 18.7 через psql с остановкой на первой ошибке. После тестов было 90 броней, 70 версий тарифов, 95 платежей и ноль расхождений в исходных суммах. Эти результаты относятся к тестовым данным.</p>
+<p><a href="#top">К оглавлению ↑</a> · <a href="README.md">README.md</a></p><small>Личная памятка Динара. Для работы ссылок храни HTML в корне проекта. В браузере используй Ctrl+F для поиска имени. Раскрываемые блоки с SQL и ограничениями доступны в электронной версии.</small></section></main></html>
